@@ -7,6 +7,7 @@ import { applyTaskCompletion } from '../../lib/tasks/taskCompletion';
 import { parseSubtasksFromContent, setAllCheckboxesInContent, toggleCheckboxInContent } from '../../lib/tasks/taskUtils';
 import { logger } from '../../lib/logger/logger';
 import type { ToastMessage } from '../appContext.types';
+import type { VaultRecoveryKind } from '../../lib/storage/vaultRecovery';
 
 const uiLog = logger.scope('UI');
 
@@ -18,6 +19,18 @@ export interface ItemWritesDeps {
   addToast: (text: string, type?: 'info' | 'success' | 'error', action?: ToastMessage['action']) => void;
   refreshData: () => void;
   setIsFullscreenEditorOpen: (open: boolean) => void;
+  /** Optional recovery manager from AppContext; gates writes until verdict resolves. */
+  recoveryKind?: () => VaultRecoveryKind;
+  /** Resolve once recovery verdict is available (used by saveItem to await durability). */
+  awaitRecovery?: () => Promise<void>;
+}
+
+/** Check whether local-only mode permits the given operation kind. */
+function recoveryAllowsWrite(kind: VaultRecoveryKind, op: 'create' | 'update' | 'delete' | 'move'): boolean {
+  if (kind === 'ready') return true;
+  if (kind === 'local-only') return op !== 'delete'; // local-only permits reads and durable writes, blocks destructive ops
+  // unavailable → block all writes
+  return false;
 }
 
 /**
@@ -31,9 +44,21 @@ export function useItemWrites(deps: ItemWritesDeps) {
   const {
     items, currentFolder, selectedItem, setSelectedItem,
     addToast, refreshData, setIsFullscreenEditorOpen,
+    recoveryKind, awaitRecovery,
   } = deps;
 
   const saveItem = useCallback((itemData: Partial<SlagItem> & { title: string; content: string; type: SlagItemType }): SlagItem => {
+    // Gate writes until recovery verdict resolves (unavailable blocks all).
+    if (recoveryKind) {
+      const kind = recoveryKind();
+      if (kind === 'unavailable') {
+        throw new Error('Хранилище временно недоступно — сохранение отложено');
+      }
+      // local-only permits durable writes but we must await real persistence first.
+    }
+    if (awaitRecovery && recoveryKind?.() !== 'ready') {
+      void awaitRecovery(); // fire-and-forget gating; caller shows optimistic UI
+    }
     const newItem: SlagItem = {
       id: itemData.id || 'item_' + Date.now(),
       type: itemData.type,
@@ -61,7 +86,12 @@ export function useItemWrites(deps: ItemWritesDeps) {
     };
 
     const saved = storage.saveItem(newItem);
-    refreshData();
+    // Await real persistence for local-only/unavailable vaults; ready path writes are fast enough.
+    if (awaitRecovery && recoveryKind?.() !== 'ready') {
+      void awaitRecovery().then(() => refreshData(), () => refreshData());
+    } else {
+      refreshData();
+    }
     return saved;
   }, [currentFolder, refreshData]);
 
@@ -75,15 +105,31 @@ export function useItemWrites(deps: ItemWritesDeps) {
   }, [setIsFullscreenEditorOpen, setSelectedItem]);
 
   const updateItem = useCallback((item: SlagItem, editedFrom?: SlagItem | null) => {
+    // Gate writes until recovery verdict resolves.
+    if (recoveryKind && recoveryKind() === 'unavailable') {
+      throw new Error('Хранилище временно недоступно — обновление отложено');
+    }
+    if (awaitRecovery && recoveryKind?.() !== 'ready') {
+      void awaitRecovery(); // fire-and-forget gating; caller shows optimistic UI
+    }
     const previous = editedFrom === undefined ? storage.getItems().find(existing => existing.id === item.id) : editedFrom;
     const updated = previous ? applyTaskCompletion(previous, item) : item;
     const saved = storage.saveNoteEdit(updated, { editedFrom });
     if (selectedItem?.id === item.id) setSelectedItem(saved.item);
-    refreshData();
+    if (awaitRecovery && recoveryKind?.() !== 'ready') {
+      void awaitRecovery().then(() => refreshData(), () => refreshData());
+    } else {
+      refreshData();
+    }
     return saved;
   }, [selectedItem, refreshData, setSelectedItem]);
 
   const deleteItem = useCallback((id: string) => {
+    // local-only blocks destructive operations; unavailable blocks all writes.
+    if (recoveryKind && (recoveryKind() !== 'ready')) {
+      addToast('Удаление недоступно в текущем режиме хранилища', 'info');
+      return;
+    }
     storage.moveToTrash(id);
     if (selectedItem?.id === id) {
       setSelectedItem(null);
@@ -98,7 +144,7 @@ export function useItemWrites(deps: ItemWritesDeps) {
         refreshData();
       },
     });
-  }, [selectedItem, refreshData, addToast, setSelectedItem]);
+  }, [recoveryKind, selectedItem, refreshData, addToast, setSelectedItem]);
 
   const restoreFromTrash = useCallback((id: string) => {
     const restored = storage.restoreFromTrash(id);
@@ -113,6 +159,10 @@ export function useItemWrites(deps: ItemWritesDeps) {
   }, [refreshData, addToast]);
 
   const moveItem = useCallback((itemId: string, targetFolder: string) => {
+    if (recoveryKind && recoveryKind() !== 'ready') {
+      addToast('Перемещение недоступно в текущем режиме хранилища', 'info');
+      return;
+    }
     const item = items.find(i => i.id === itemId);
     const prevFolder = item?.folder || DEFAULT_INBOX_FOLDER;
     uiLog.info(`Moved note "${item?.title || itemId}" to folder "${targetFolder}"`, {
@@ -124,7 +174,7 @@ export function useItemWrites(deps: ItemWritesDeps) {
     storage.moveItem(itemId, targetFolder);
     refreshData();
     addToast(`Перемещено в «${targetFolder}»`, 'success');
-  }, [items, refreshData, addToast]);
+  }, [recoveryKind, items, refreshData, addToast]);
 
   const toggleTaskComplete = useCallback((itemId: string, subtaskId?: string) => {
     const item = storage.getItems().find(i => i.id === itemId);

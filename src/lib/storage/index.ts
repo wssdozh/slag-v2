@@ -97,6 +97,7 @@ import { isSharedWorkspaceField, selectSharedWorkspace, sharedWorkspacePatch } f
 import { equal, sameNote } from '../sync/notes/merge';
 import { editFromDisk, noteDiskProjection } from './noteDiskProjection';
 import { reconcileSyncedVault } from './syncReconcile';
+import { VaultRecoveryCoordinator, type VaultRecoveryResult } from './vaultRecovery';
 import {
   DEFAULT_INBOX_FOLDER,
   STORAGE_KEYS,
@@ -151,6 +152,9 @@ export class StorageService {
   private sharedEnrollmentReads = new Map<string, Promise<void>>();
   private checkedSharedEnrollment = new Set<string>();
   private noteFileWrite: Promise<void> = Promise.resolve();
+
+  /** Vault recovery coordinator: gates writes until verdict resolves. */
+  private _recoveryCoordinator: VaultRecoveryCoordinator | null = null;
 
   /** Set once the disk scan settles; see `isHydrated()`. */
   private hydrated = false;
@@ -617,6 +621,36 @@ public getVaultDir(vault: VaultMeta = this.currentVault): string {
    */
   public isHydrated(): boolean {
     return this.hydrated;
+  }
+
+  /**
+   * Get the current vault recovery verdict.
+   * Returns a Promise that resolves once scanning completes.
+   * Cache result across calls; invalidates on vault switch.
+   *
+   * @param vault - Optional specific vault (defaults to current). Omit for per-vault scope.
+   */
+  public async getCurrentVaultRecovery(vault?: VaultMeta): Promise<{ kind: 'ready' | 'local-only' | 'unavailable' }> {
+    const target = vault ?? this.currentVault;
+    // Browser build: always ready (no disk, no corruption possible via fs).
+    if (!isTauri()) return { kind: 'ready' };
+
+    // Use or create coordinator.
+    if (!this._recoveryCoordinator || target.id !== (this as any)._recoveryVaultId) {
+      this._recoveryCoordinator = new VaultRecoveryCoordinator();
+      (this as any)._recoveryVaultId = target.id;
+    }
+
+    const vaultDir = this.files.getVaultDir(target);
+    const notesPath = this.files.getVaultNotesPath(target);
+    const result = await this._recoveryCoordinator.getCurrentRecovery(vaultDir, target.id, notesPath);
+    return { kind: result.kind };
+  }
+
+  /** Reset recovery cache when switching vaults. */
+  private resetRecoveryCache(): void {
+    this._recoveryCoordinator = null;
+    delete (this as any)._recoveryVaultId;
   }
 
   constructor() {

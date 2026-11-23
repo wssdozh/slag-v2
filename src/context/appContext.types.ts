@@ -33,6 +33,25 @@ AppUpdateState,
 } from '../types';
 import type { SettingsTabId } from '../config/settingsTabs';
 import type { FolderDropMode } from '../lib/vault/folderTree';
+import type { VaultRecoveryKind, VaultRecoveryResult } from '../lib/storage/vaultRecovery';
+
+/**
+ * Manager for vault recovery state. Exposed on AppContext so that write hooks
+ * can query the current verdict before gating operations.
+ */
+export interface RecoveryManager {
+  /** Current verdict: ready (full operations), local-only (writes durable, no remote), unavailable (waiting). */
+  readonly kind: VaultRecoveryKind;
+  /** Human-safe reason string; empty when healthy. */
+  readonly reason: string;
+  /** Resolve once the verdict is available. Returns cached result if already resolved. */
+  status(): Promise<VaultRecoveryResult>;
+  /** Whether writes are permitted (true for ready and local-only, false for unavailable). */
+  writesAllowed(): boolean;
+  /** Whether this vault is in local-only mode (durable writes only, never network-ready). */
+  isLocalOnly(): boolean;
+}
+
 export interface ToastMessage {
   id: string;
   type: 'info' | 'success' | 'error';
@@ -197,6 +216,8 @@ export interface AppContextType {
   isVaultModalOpen: boolean;
   openVaultModal: () => void;
   closeVaultModal: () => void;
+  /** Vault recovery manager: controls whether writes are permitted and in what mode. */
+  recoveryManager: RecoveryManager;
   saveAiSettings: (settings: Partial<AiSettings>) => void;
   addToast: (text: string, type?: 'info' | 'success' | 'error', action?: ToastMessage['action']) => void;
   undoLastAction: () => boolean;
