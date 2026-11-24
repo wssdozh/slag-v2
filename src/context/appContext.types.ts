@@ -144,6 +144,7 @@ export interface AppContextType {
   replyTarget: ReplyTarget | null;
   setReplyTarget: (target: ReplyTarget | null) => void;
   highlightedItemId: string | null;
+  setHighlightedItemId: (id: string | null) => void;
   scrollToItem: (idOrTitle: string) => void;
   navigateToFolder: (folder: string, itemId?: string) => void;
 

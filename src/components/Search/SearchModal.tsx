@@ -35,6 +35,7 @@ const SearchDialog: React.FC<{ presence: ReturnType<typeof usePresence> }> = ({ 
     openSettingsModal,
     dismissTopLayer,
     isMobile,
+    setHighlightedItemId,
   } = useApp();
 
   const [query, setQuery] = useState('');
@@ -130,6 +131,10 @@ const SearchDialog: React.FC<{ presence: ReturnType<typeof usePresence> }> = ({ 
 
   const handleSelectItem = (item: SlagItem) => {
     setCurrentFolder(item.folder);
+    // Trigger the feed's window-grow + center-scroll for the target row, matching the
+    // wiki-link / scroll-to-item pattern so that a note outside the render window is
+    // expanded into view and then scrolled to the centre.
+    setHighlightedItemId(item.id);
     setSelectedItem(item);
     if (item.type === 'article') {
       setIsFullscreenEditorOpen(true);
