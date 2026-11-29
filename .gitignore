@@ -87,3 +87,5 @@ scripts/bench/out/
 # Test screenshots written by the specs at the repo root.
 # Anchored on purpose: docs/screenshots is tracked documentation.
 /screenshots/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
