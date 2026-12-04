@@ -8,7 +8,7 @@ import { LinearSignalBars } from '../UI/PriorityBadge';
 import { canEnrichAttachments, enrichAttachment } from '../../lib/media/enrichment/dispatch';
 import { extractFocalContext } from '../../lib/media/enrichment/text';
 import { storage } from '../../lib/storage';
-import { PRIORITY_LABELS } from '../../lib/tasks/taskUtils';
+import { migrateLegacySubtasksToContent, PRIORITY_LABELS, subtasksByLine } from '../../lib/tasks/taskUtils';
 import { formatDueStamp } from '../../lib/time/dateUtils';
 import { MarkdownRenderer } from '../UI/MarkdownRenderer';
 import { FOLDED_QUOTE, withoutSpoilers } from '../../lib/text/noteDisclosure';
@@ -19,7 +19,6 @@ import { TagChip } from '../UI/TagChip';
 import { ItemCardActions } from './item/ItemCardActions';
 import { ItemSyncDot } from './item/ItemSyncDot';
 import { ItemReplyBanner } from './item/ItemReplyBanner';
-import { ItemSubtasks } from './item/ItemSubtasks';
 import { ItemAttachmentGrid } from './item/ItemAttachmentGrid';
 import { buildItemLightboxImages } from './item/itemAttachments';
 
@@ -479,25 +478,18 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const taskBodyContent = (() => {
-    let text = item.content || '';
-    if (item.subtasks && item.subtasks.length > 0) {
-      text = text
-        .split('\n')
-        .filter(line => !/^\s*[-*+]\s*\[[ xX]\]\s*/.test(line))
-        .join('\n')
-        .trim();
-    }
-    if (item.title && text) {
-      const normalizedTitle = item.title.trim().toLowerCase();
-      const lines = text.split('\n');
-      const firstLineClean = lines[0].replace(/^#+\s*/, '').trim().toLowerCase();
-      if (firstLineClean === normalizedTitle) {
-        text = lines.slice(1).join('\n').trim();
-      }
-    }
-    return text;
-  })();
+  const { taskBodyContent, checklist } = useMemo(() => {
+    if (!isTask) return {};
+    const source = item.content || '';
+    const text = migrateLegacySubtasksToContent(source, item.subtasks);
+    const lines = text.split('\n');
+    const hasTitle = Boolean(item.title) && lines[0].replace(/^#+\s*/, '').trim().toLowerCase() === item.title.trim().toLowerCase();
+    const offset = Number(hasTitle);
+    const legacy = text !== source ? item.subtasks : undefined;
+    const checklist = new Map(Array.from(subtasksByLine(text), ([line, subtask], index) =>
+      [line - offset, legacy?.[index] ?? subtask] as const));
+    return { taskBodyContent: hasTitle ? lines.slice(1).join('\n') : text, checklist };
+  }, [isTask, item.content, item.subtasks, item.title]);
 
   return (
     <div className={`relative w-full mx-auto feed-card-contain ${swipeOffset ? 'overflow-hidden' : ''}`}>
@@ -581,18 +573,13 @@ const ItemCardComponent: React.FC<ItemCardProps> = ({
 
               {taskBodyContent && (
                 <div className="mt-1 text-sm text-fg-tertiary leading-relaxed font-normal">
-                  <CardMarkdown content={taskBodyContent} className="select-text" onWikiLinkClick={scrollToItem} {...attachmentMarkdownProps} />
+                  <CardMarkdown content={taskBodyContent} className="select-text" onWikiLinkClick={scrollToItem}
+                    checklist={checklist} onToggleSubtask={handleToggleSubtask} {...attachmentMarkdownProps} />
                 </div>
               )}
             </div>
           </div>
 
-          {/* Subtasks Section - Flat Linear layout */}
-          <ItemSubtasks
-            subtasks={item.subtasks}
-            onToggle={handleToggleSubtask}
-            onWikiLinkClick={scrollToItem}
-          />
         </div>
       ) : isArticle ? (
         /* Article Variant - Clean Teaser, opens Focus Editor on click */

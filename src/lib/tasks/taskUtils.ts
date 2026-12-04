@@ -13,22 +13,20 @@ export function baseTaskId(id: string): string {
  * Supports CommonMark list markers (-, *, +) and arbitrary indentation.
  */
 export function parseSubtasksFromContent(content: string): SlagSubtask[] {
-  if (!content) return [];
-  const lines = content.split('\n');
-  const subtasks: SlagSubtask[] = [];
-  let index = 0;
+  return [...subtasksByLine(content).values()];
+}
 
-  for (const line of lines) {
+/** Maps one-based Markdown source lines to the same IDs used by the task write path. */
+export function subtasksByLine(content: string): Map<number, SlagSubtask> {
+  const subtasks = new Map<number, SlagSubtask>();
+  content.split('\n').forEach((line, index) => {
     const match = line.match(/^\s*[-*+]\s*\[([ xX])\]\s*(.*)$/);
-    if (match) {
-      subtasks.push({
-        id: `st_${index++}`,
-        title: match[2].trim(),
-        completed: match[1].toLowerCase() === 'x',
-      });
-    }
-  }
-
+    if (match) subtasks.set(index + 1, {
+      id: `st_${subtasks.size}`,
+      title: match[2].trim(),
+      completed: match[1].toLowerCase() === 'x',
+    });
+  });
   return subtasks;
 }
 
