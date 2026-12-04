@@ -15,6 +15,8 @@ export function projectItemKind(item: SlagItem): SlagItem {
 
 export function stripNoteTransportFields(item: SlagItem): SlagItem {
   const { filename: _filename, ...rest } = item;
+  // Older saves used an empty string to mean that the task has no deadline.
+  if (rest.dueDate === '') delete rest.dueDate;
   const attachments = item.attachments.map(({ dataUrl: _dataUrl, enrichmentStatus, ...metadata }): SlagAttachment =>
     enrichmentStatus === 'ready' || enrichmentStatus === 'error' ? { ...metadata, enrichmentStatus } : metadata);
   return { ...rest, attachments };
