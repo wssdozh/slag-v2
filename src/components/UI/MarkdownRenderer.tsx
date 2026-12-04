@@ -1,9 +1,10 @@
 // Renders markdown with GFM, Obsidian [[wiki links]] as in-app jumps and ![[files]] as embeds.
-import React, { useMemo, useState } from 'react';
+import React, { createContext, useContext, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Icon } from './icons/Icon';
-import type { SlagAttachment } from '../../types';
+import type { SlagAttachment, SlagSubtask } from '../../types';
+import { TaskStatusMark } from './TaskStatusMark';
 import { formatBytes } from '../../lib/text/formatBytes';
 import { isNativeWebview, openExternalUrl } from '../../lib/platform/openExternal';
 import { protectSpoilers, remarkNoteDisclosure } from '../../lib/text/noteDisclosure';
@@ -28,12 +29,33 @@ interface MarkdownRendererProps {
   attachmentSrcs?: MarkdownAttachmentSrcs;
   /** A click on an image embed or a non-downloadable file chip. */
   onAttachmentClick?: (attachment: SlagAttachment) => void;
+  checklist?: ReadonlyMap<number, SlagSubtask>;
+  onToggleSubtask?: (id: string) => void;
+}
+
+const ChecklistItem = createContext<SlagSubtask | undefined>(undefined);
+
+function MarkdownCheckbox({ checked, onToggle }: { checked: boolean; onToggle?: (id: string) => void }) {
+  const subtask = useContext(ChecklistItem);
+  if (!subtask || !onToggle) {
+    return checked
+      ? <Icon name="status.done" size="sm" tone="success" className="shrink-0 mt-0.5 inline-block" />
+      : <Icon name="status.todo" size="sm" tone="dim" className="shrink-0 mt-0.5 inline-block" />;
+  }
+  return (
+    <button type="button" role="checkbox" aria-checked={checked}
+      aria-label={`Отметить подзадачу ${subtask.title}`}
+      className="absolute top-0 left-0 flex size-5 items-center justify-center rounded text-fg-muted hover:text-fg-primary focus-visible:bg-tint-10 cursor-pointer"
+      onClick={(event) => { event.stopPropagation(); onToggle(subtask.id); }}>
+      <TaskStatusMark done={checked} className="size-4" />
+    </button>
+  );
 }
 
 // Convert Obsidian-style [[Target|Label]] and [[Target]] into markdown links [Label](wiki:Target)
 function transformWikiLinks(raw: string): string {
   if (!raw) return '';
-  return raw.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => {
+  return raw.replace(/\[\[([^\]|\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g, (_, target, alias) => {
     const text = (alias || target).trim();
     return `[${text}](wiki:${encodeURIComponent(target.trim())})`;
   });
@@ -229,6 +251,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   attachments,
   attachmentSrcs,
   onAttachmentClick,
+  checklist,
+  onToggleSubtask,
 }) => {
   // Embeds are pulled out first: the wiki transform would otherwise eat the inner `[[name]]`.
   const { transformed, plugins } = useMemo(() => {
@@ -320,22 +344,22 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       em: ({ children }) => <em className="italic text-fg-tertiary">{children}</em>,
       ul: ({ children }) => <ul className="list-disc list-inside my-1 space-y-0.5 pl-1">{children}</ul>,
       ol: ({ children }) => <ol className="list-decimal list-inside my-1 space-y-0.5 pl-1">{children}</ol>,
-      li: ({ children, className }) => {
+      li: ({ children, className, node }) => {
         if (className?.includes('task-list-item')) {
-          return <li className="list-none flex items-start gap-1.5 my-0.5">{children}</li>;
+          const line = node?.position?.start.line;
+          const subtask = line === undefined ? undefined : checklist?.get(line);
+          return (
+            <ChecklistItem.Provider value={subtask}>
+              <li className={subtask
+                ? 'relative list-none pl-6 leading-5 [&>p:first-child]:inline'
+                : 'list-none flex items-start gap-1.5 my-0.5'}>{children}</li>
+            </ChecklistItem.Provider>
+          );
         }
         return <li className="leading-relaxed [&>p]:inline [&>p]:mb-0">{children}</li>;
       },
-      input: ({ type, checked }) => {
-        if (type === 'checkbox') {
-          return checked ? (
-            <Icon name="status.done" size="sm" tone="success" className="shrink-0 mt-0.5 inline-block" />
-          ) : (
-            <Icon name="status.todo" size="sm" tone="dim" className="shrink-0 mt-0.5 inline-block" />
-          );
-        }
-        return null;
-      },
+      input: ({ type, checked }) => type === 'checkbox'
+        ? <MarkdownCheckbox checked={Boolean(checked)} onToggle={onToggleSubtask} /> : null,
       code: ({ children, className, ...props }) => {
         const isInline = !className?.includes('language-');
         if (isInline) {
@@ -384,7 +408,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       ),
       hr: () => <hr className="my-2 border-tint-8" />,
     }),
-    [onWikiLinkClick, inline, attachments, attachmentSrcs, onAttachmentClick]
+    [onWikiLinkClick, inline, attachments, attachmentSrcs, onAttachmentClick, checklist, onToggleSubtask]
   );
 
   if (inline) {
