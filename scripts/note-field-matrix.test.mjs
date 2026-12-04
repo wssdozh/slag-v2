@@ -211,6 +211,25 @@ test('separately changed attachment enrichment and waveform compose for one unch
   assert.deepEqual(mergeNote(unconfirmed(item), unconfirmed(local), unconfirmed(remote)).conflicts, ['attachments']);
 });
 
+test('old empty due dates do not block reviewing text or later task edits', () => {
+  const head = { ...base('task'), dueDate: '', content: 'Current text\n\n- [x] Keep this step' };
+  const local = { ...head, content: 'Local text' };
+  assert.deepEqual(selectableNoteFields(head, local), ['content']);
+  const reviewedText = 'Reviewed text\n\n- [x] Keep this step';
+  const reviewed = applyReviewedFields(head, local, ['content'], reviewedText);
+  assert.equal(reviewed.content, reviewedText);
+  assert.equal(reviewed.subtasks[0].completed, true);
+  assert.equal(Object.hasOwn(relayNote(reviewed), 'dueDate'), false);
+
+  const edited = { ...reviewed, content: reviewedText.replace('Reviewed', 'Edited again') };
+  const next = mergeNote(reviewed, edited, { ...reviewed, priority: 'high' });
+  assert.deepEqual(next.conflicts, []);
+  assert.equal(next.item.content, edited.content);
+  assert.equal(next.item.priority, 'high');
+  assert.equal(next.item.dueDate, undefined);
+  assert.throws(() => applyReviewedFields({ ...head, dueDate: '2026-02-30' }, local, ['content']), /связанные изменения/);
+});
+
 test('taking only edited text never wipes an independent frontmatter checklist', () => {
   const task = { ...base('task'), subtasks: [subtask] };
   const edited = { ...task, content: 'New text with no Markdown checkbox' };

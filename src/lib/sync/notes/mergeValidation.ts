@@ -27,7 +27,8 @@ export function noteMergeViolations(item: SlagItem, local: SlagItem, head: SlagI
     if (crosses(completion, schedule) && (item.recurrence || mine.has('recurrence') || theirs.has('recurrence'))) fields.push('recurrence');
     if (crosses(['status'], ['subtasks', 'kanbanColumn'])) fields.push('status');
     if (crosses(['dueDate'], ['reminder'])) fields.push('reminder');
-    if (item.dueDate !== undefined && !validDay(item.dueDate)) fields.push('dueDate');
+    // Existing conflict snapshots predate transport normalization.
+    if (item.dueDate !== undefined && item.dueDate !== '' && !validDay(item.dueDate)) fields.push('dueDate');
     if (item.reminder !== undefined && (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(item.reminder) || !Number.isFinite(Date.parse(item.reminder)))) fields.push('reminder');
   }
   if ((mine.has('attachments') || theirs.has('attachments')) && (mine.has('content') || theirs.has('content'))) {
