@@ -130,7 +130,7 @@ test.describe('SLAG v2 Specification E2E Verification - Feed', () => {
 
     const taskTitle = 'Автозакрытие подзадач E2E ' + Date.now();
     const composerTextarea = page.locator('main textarea');
-    await composerTextarea.fill(`${taskTitle}\n- [ ] первая\n- [ ] вторая`);
+    await composerTextarea.fill(`${taskTitle}\n\n## Подготовка\n- [ ] первая\n\n## Проверка\n- [ ] вторая`);
     await page.locator('button[title*="Отправить"]').click();
 
     const taskCard = page.locator('.group', { hasText: taskTitle }).first();
@@ -138,15 +138,20 @@ test.describe('SLAG v2 Specification E2E Verification - Feed', () => {
     const taskHeading = taskCard.locator('h3', { hasText: taskTitle });
     // The card title carries the status in the feed: line-through means done.
     await expect(taskHeading).not.toHaveClass(/line-through/);
-    await expect(taskCard.locator('text=Подзадачи: 0 из 2')).toBeVisible();
+    await expect(taskCard.locator('h2, li')).toHaveText(['Подготовка', 'первая', 'Проверка', 'вторая']);
+    await expect(taskCard.getByText('Подзадачи:', { exact: false })).toHaveCount(0);
 
-    await taskCard.getByLabel('Отметить подзадачу первая').click();
-    await expect(taskCard.locator('text=Подзадачи: 1 из 2')).toBeVisible();
-    // One open line left: the task is still in work.
+    const first = taskCard.getByRole('checkbox', { name: 'Отметить подзадачу первая' });
+    const second = taskCard.getByRole('checkbox', { name: 'Отметить подзадачу вторая' });
+    await second.focus();
+    await page.keyboard.press('Space');
+    await expect(second).toBeChecked();
+    await expect(first).not.toBeChecked();
     await expect(taskHeading).not.toHaveClass(/line-through/);
+    await taskCard.screenshot({ path: 'test-results/screenshots/feed-inline-checklist.png' });
 
-    await taskCard.getByLabel('Отметить подзадачу вторая').click();
-    await expect(taskCard.locator('text=Подзадачи: 2 из 2')).toBeVisible();
+    await first.click();
+    await expect(first).toBeChecked();
     // The last tick closes the parent: no separate click on the status.
     await expect(taskHeading).toHaveClass(/line-through/);
 
