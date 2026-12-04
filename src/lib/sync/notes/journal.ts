@@ -107,7 +107,11 @@ export function recordNote(state: NoteJournal, change: JournalChange): NoteJourn
     : !previous && change.kind === 'create' ? { revision: 0, item: null } : undefined;
   const acceptedOptimistic = !previous && optimistic !== undefined && optimistic === confirmed?.intentId && isNoteItem(snapshot)
     && isNoteItem(confirmed.item) ? confirmed.item : undefined;
-  const unverified = change.kind === 'update' && (origin === null
+  // A reloaded editor can hold a real snapshot without the in-memory origin tag.
+  // Only an exact match to the confirmed note can supply the missing base, never a draft with no snapshot.
+  const matchesConfirmed = change.source === 'app' && !change.folderGroup && !previous && origin == null
+    && isNoteItem(snapshot) && isNoteItem(confirmed?.item) && sameRegistryValue(snapshot, confirmed.item);
+  const unverified = change.kind === 'update' && ((origin === null && !matchesConfirmed)
     || (optimistic !== undefined && !matchesPrevious && !acceptedOptimistic)
     || (!!previous && !matchesPrevious && revision === undefined));
   if (!change.folderGroup && !previous && change.kind === 'update' && base && sameRegistryValue(base.item, item)) return state;
@@ -119,7 +123,7 @@ export function recordNote(state: NoteJournal, change: JournalChange): NoteJourn
     item, base, predecessor: previous?.intentId,
     ...(optimistic && matchesPrevious ? { provenPredecessor: true as const } : {}),
     ...(unverified ? { unverifiedBase: true as const } : {}), ...(acceptedOptimistic ? { optimisticBase: acceptedOptimistic } : {}),
-    ...((revision !== undefined || acceptedOptimistic || (origin === undefined && snapshot === undefined && !!base && !!confirmed && sameRegistryValue(base.item, confirmed.item)))
+    ...((revision !== undefined || acceptedOptimistic || matchesConfirmed || (origin === undefined && snapshot === undefined && !!base && !!confirmed && sameRegistryValue(base.item, confirmed.item)))
       ? { provenBase: true as const } : {}),
     ...(change.source ? { source: change.source } : {}),
     ...(change.folderGroup ? { folderGroup: change.folderGroup } : {}) }] };
