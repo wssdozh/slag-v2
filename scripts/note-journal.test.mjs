@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sameNote } from '../src/lib/sync/notes/merge.ts';
 import { hasSharedRegistryEnrollment } from '../src/lib/sync/notes/persistence.ts';
+import { candidate } from '../src/lib/sync/notes/reconcile.ts';
 
 test('cold write fence reads enrollment without a relay, token, or decrypted journal', () => {
   const envelope = { version: 1, room: 'room', generation: 3 };
@@ -33,6 +34,38 @@ test('an edit queued during canonical application keeps the snapshot the editor 
   assert.deepEqual(intent.base, { revision: 2, item: note });
   assert.notDeepEqual(intent.base.item, remote);
   assert.deepEqual(intent.item, local);
+});
+
+test('a task snapshot equal to the confirmed version remains a valid edit base after a reload', () => {
+  const task = { ...note, type: 'task', dueDate: '2026-12-04' };
+  const head = { revision: 348, item: task };
+  const state = setConfirmed(emptyJournal(), task.id, head);
+  const snapshot = { ...task, filename: 'task.md', status: 'todo', priority: 'none', subtasks: [] };
+  for (const fix of [{ content: 'edited body' }, { dueDate: '2026-12-05' }]) {
+    const item = { ...snapshot, ...fix };
+    const [intent] = recordNote(state, { id: task.id, intentId: 'edit', kind: 'update', source: 'app', item, previous: snapshot, origin: null }).pending;
+    assert.equal(intent.provenBase, true);
+    assert.deepEqual(candidate(intent, head).conflicts, []);
+    assert.ok(sameNote(candidate(intent, head).item, item));
+    const newer = { revision: 349, since: head.revision, item: { ...task, dueDate: '2026-12-06' } };
+    const rebased = candidate(intent, newer);
+    if ('dueDate' in fix) assert.deepEqual(rebased.conflicts, ['dueDate']);
+    else {
+      assert.deepEqual(rebased.conflicts, []);
+      assert.ok(sameNote(rebased.item, { ...item, dueDate: newer.item.dueDate }));
+    }
+  }
+});
+
+test('a stale snapshot or a restored draft without its base is not treated as the confirmed task', () => {
+  const task = { ...note, type: 'task', dueDate: '2026-12-04' };
+  const head = { revision: 348, item: task };
+  const state = setConfirmed(emptyJournal(), task.id, head);
+  for (const previous of [undefined, { ...task, dueDate: '2026-12-03' }]) {
+    const [intent] = recordNote(state, { id: task.id, intentId: 'edit', kind: 'update', source: 'app',
+      item: { ...task, dueDate: '2026-12-05' }, previous, origin: null }).pending;
+    assert.deepEqual(candidate(intent, head).conflicts, ['base']);
+  }
 });
 
 test('note equality ignores local file names and clock differences, not edits', () => {
