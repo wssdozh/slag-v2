@@ -44,6 +44,18 @@ async function openProjects(page: Page, extras = 0, openFolder = true) {
   return filters;
 }
 
+test('today task cards have space between them', async ({ page }) => {
+  await page.clock.setFixedTime(now);
+  await openProjects(page, 0, false);
+  const today = page.getByRole('region', { name: 'Сегодня', exact: true });
+  const cards = today.locator('[data-flip-id]');
+  await expect(cards).toHaveCount(2);
+  await expect.poll(() => cards.evaluateAll(([first, second]) =>
+    second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+  )).toBeGreaterThanOrEqual(7.5);
+  await today.screenshot({ path: 'test-results/screenshots/today-card-gap.png' });
+});
+
 test('Без даты includes tasks from other folders in the all-inbox view', async ({ page }) => {
   await page.clock.setFixedTime(now);
   const filters = await openProjects(page, 0, false);

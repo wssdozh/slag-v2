@@ -4,6 +4,7 @@ import { evaluateRecurringTasks } from '../../lib/time/recurrenceHelper';
 import { logger } from '../../lib/logger/logger';
 import { storage } from '../../lib/storage';
 import { isPrimaryWindow } from '../../lib/platform/windowControls';
+import { syncEngine } from '../../lib/sync';
 
 const appLog = logger.scope('APP');
 
@@ -20,16 +21,31 @@ export function useRecurringRollover(
     let cancelled = false;
     let timer: number | undefined;
 
-    const reconcile = () => {
-      if (cancelled || storage.getCurrentVaultRead() !== read) return;
+    let waitingForJournal = false;
+    const isCurrent = () => !cancelled && storage.getCurrentVaultRead() === read;
+    const reconcile = async () => {
+      if (!isCurrent()) return;
       try {
-        const { changedItems } = evaluateRecurringTasks(storage.getItems());
+        let { changedItems } = evaluateRecurringTasks(storage.getItems());
+        if (changedItems.length) {
+          waitingForJournal = true;
+          const canSave = await storage.canSaveRecurringRollover();
+          if (!isCurrent()) return;
+          waitingForJournal = !canSave;
+          if (!canSave) {
+            refreshData();
+            return;
+          }
+          ({ changedItems } = evaluateRecurringTasks(storage.getItems()));
+        }
+        waitingForJournal = false;
         if (changedItems.length) {
           storage.saveItems(changedItems, 'local', { rollover: true });
           appLog.info('Recurring tasks rolled over', { changedCount: changedItems.length });
         }
         setReadyRead(read);
       } catch (error) {
+        if (!isCurrent()) return;
         setReadyRead(null);
         appLog.error('Could not reconcile recurring tasks', error);
       }
@@ -41,7 +57,7 @@ export function useRecurringRollover(
       if (!canReconcile || timer !== undefined) return;
       timer = window.setTimeout(() => {
         timer = undefined;
-        reconcile();
+        void reconcile();
       }, 0);
     };
 
@@ -54,6 +70,9 @@ export function useRecurringRollover(
       }
     };
     window.addEventListener('slag-sync-updated', onSync);
+    const unsubscribeSync = syncEngine.subscribe(() => {
+      if (waitingForJournal) queueReconcile();
+    });
     const unsubscribe = storage.subscribeChanges(event => {
       if (event.kind === 'item' && event.action === 'upsert' && event.origin === 'external' && event.payload?.recurrence) queueReconcile();
     });
@@ -64,13 +83,14 @@ export function useRecurringRollover(
         return;
       }
       canReconcile = true;
-      reconcile();
+      void reconcile();
     }).catch((error: unknown) => appLog.error('Could not read tasks for recurrence', error));
 
     return () => {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener('slag-sync-updated', onSync);
+      unsubscribeSync();
       unsubscribe();
     };
   }, [read, today, refreshData]);
