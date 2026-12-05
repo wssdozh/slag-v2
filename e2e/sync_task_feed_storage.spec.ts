@@ -1,10 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 
 const morning = new Date('2026-11-23T08:00:00+03:00');
 const file = (id: string, title: string) => `---\nid: ${id}\ntype: task\ntitle: ${title}\ncreated: 1\nupdated: 2\nfolder: Входящие\nstatus: done\ndueDate: '2026-11-22'\nlastCompletedDate: '2026-11-22'\nhistory: ['2026-11-22']\nrecurrence: { freq: daily }\n---\n`;
 
 // Mock app-data IPC before mounting so the real constructor, scan and React lifecycle are exercised.
-for (const scenario of ['switch vault', 'partial scan', 'registry startup']) test(`native recurring tasks: ${scenario}`, async ({ page }) => {
+for (const scenario of ['switch vault', 'partial scan', 'registry startup', 'mobile startup']) test(`native vault: ${scenario}`, async ({ page, context }) => {
+  const cdp = scenario === 'mobile startup' ? await context.newCDPSession(page) : undefined;
+  if (cdp) {
+    const device = devices['Pixel 7'];
+    await page.setViewportSize(device.viewport);
+    await cdp.send('Emulation.setUserAgentOverride', { userAgent: device.userAgent });
+    await cdp.send('Emulation.setDeviceMetricsOverride', { ...device.viewport, deviceScaleFactor: 1, mobile: true });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  }
   const failedRead = scenario === 'partial scan';
   const enrolled = scenario === 'registry startup';
   await page.clock.setFixedTime(morning);
@@ -71,6 +79,10 @@ for (const scenario of ['switch vault', 'partial scan', 'registry startup']) tes
     'vaults/other/notes/Входящие/other.md': file('other-task', 'В другом хранилище'),
     ...(failedRead ? { 'vaults/main/notes/Входящие/unreadable.md': 'unreadable' } : {}),
   } });
+  const appModuleRequests: string[] = [];
+  if (cdp) page.on('request', request => {
+    if (new URL(request.url()).pathname === '/src/App.tsx') appModuleRequests.push(request.url());
+  });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const counts = () => page.evaluate(() => {
     const state = (window as unknown as { feedTest: { reads: { path: string }[]; writes: string[] } }).feedTest;
@@ -81,7 +93,24 @@ for (const scenario of ['switch vault', 'partial scan', 'registry startup']) tes
     feedTest.pauseReads = false;
     feedTest.reads[index].release();
   }, index);
-  await expect(page.getByTestId('feed-list-container')).toBeVisible();
+  if (cdp) {
+    await expect.poll(async () => (await counts()).reads).toContain('vaults/main/notes/Входящие/main.md');
+    const loading = page.getByRole('status').filter({ hasText: 'Загружаем заметки…' });
+    await expect(loading).toBeVisible();
+    await expect.poll(() => appModuleRequests.length).toBeGreaterThan(0);
+    await page.screenshot({ path: 'test-results/screenshots/mobile-startup-loading.png' });
+    await release(0);
+    const title = page.locator('#item-main-task').getByText('Рутина в основном', { exact: true });
+    const point = await title.evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.getByTestId('fullscreen-editor-modal')).toBeVisible();
+    await expect(loading).toBeHidden();
+    return;
+  }
   await expect.poll(async () => (await counts()).reads).toContain('vaults/main/notes/Входящие/main.md');
   expect((await counts()).writes).toEqual([]);
   if (failedRead) {

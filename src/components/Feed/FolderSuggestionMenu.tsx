@@ -129,7 +129,7 @@ export const FolderSuggestionMenu: React.FC<FolderSuggestionMenuProps> = ({
               aria-hidden="true"
               data-depth={row.depth}
               onMouseDown={(e) => e.preventDefault()}
-              className="relative flex h-7 items-center pr-2 opacity-45 select-none"
+              className="relative flex h-7 shrink-0 items-center pr-2 opacity-45 select-none"
               style={{ paddingLeft: rowPadding(row.depth) }}
             >
               <BranchLines row={row} />
@@ -148,7 +148,7 @@ export const FolderSuggestionMenu: React.FC<FolderSuggestionMenuProps> = ({
             data-branch={row.isLast ? 'last' : 'middle'}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onSelect(row)}
-            className={`relative flex h-7 items-center justify-between gap-3 pr-2 rounded-md text-left transition-colors cursor-pointer ${
+            className={`relative flex h-7 shrink-0 items-center justify-between gap-3 pr-2 rounded-md text-left transition-colors cursor-pointer ${
               isSelected
                 ? 'bg-tint-10 text-white font-medium shadow-sm'
                 : 'text-fg-tertiary hover:bg-tint-4'
