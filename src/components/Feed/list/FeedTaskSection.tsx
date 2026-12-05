@@ -19,7 +19,7 @@ export function FeedTaskSection({ label, showLabel = true, items, highlightedIte
   return (
     <section aria-label={label} className="flex flex-col gap-2">
       {showLabel && <FeedDateBubble label={label} />}
-      <div className="flex flex-col">
+      <div className="flex flex-col gap-2">
         {items.slice(0, Math.max(size, target + 1)).map(item => renderCard(item, 0))}
       </div>
       {size < items.length && (
