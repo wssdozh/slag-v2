@@ -624,6 +624,13 @@ public getVaultDir(vault: VaultMeta = this.currentVault): string {
     return this.currentVaultRead;
   }
 
+  public async canSaveRecurringRollover(): Promise<boolean> {
+    if (!isTauri() || this.hasWritableMailboxJournal()) return true;
+    // An enrolled vault must capture the rollover before its new date becomes visible.
+    const registry = await this.readNoteRegistry();
+    return this.hasWritableMailboxJournal() || registry === undefined;
+  }
+
   public initTauriFs(): Promise<boolean> {
     return this.files.initTauriFs().finally(() => {
       this.hydrated = true;
