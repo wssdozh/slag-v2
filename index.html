@@ -7,9 +7,30 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>SLAG — Minimal Notes</title>
+    <style>
+      #startup-loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        background: var(--color-canvas, #09090b);
+        color: var(--color-fg-secondary, #a1a1aa);
+        font: 14px/1.5 system-ui, sans-serif;
+        pointer-events: none;
+        transition: opacity 160ms ease-out;
+      }
+      #root:not(:empty) + #startup-loading { opacity: 0; visibility: hidden; }
+      @media (prefers-reduced-motion: no-preference) {
+        #startup-loading { transition: opacity 160ms ease-out, visibility 0s 160ms; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #startup-loading { transition: none; }
+      }
+    </style>
   </head>
   <body class="bg-[#09090b] text-[#f4f4f5] antialiased selection:bg-white/10 selection:text-white overflow-hidden">
     <div id="root"></div>
+    <div id="startup-loading" role="status">Загружаем заметки…</div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
